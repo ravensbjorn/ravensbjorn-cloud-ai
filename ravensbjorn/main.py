@@ -2,13 +2,14 @@
 import os
 
 from dotenv import load_dotenv
-from groq import Groq
+
+from ravensbjorn.providers.groq import GroqProvider
+from ravensbjorn.providers.openrouter import OpenRouterProvider
 
 
 load_dotenv()
 
-API_KEY = os.getenv("GROQ_API_KEY")
-MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
+ACTIVE_PROVIDER = os.getenv("ACTIVE_PROVIDER", "groq").lower()
 
 SYSTEM_PROMPT = """
 You are Ravensbjorn, a cloud-powered AI assistant.
@@ -30,13 +31,41 @@ Acknowledge uncertainty rather than inventing answers.
 """
 
 
-def main():
-    if not API_KEY:
-        print("ERROR: Groq API key is missing.")
-        print("Check your .env file.")
-        return
+def create_provider():
+    if ACTIVE_PROVIDER == "groq":
+        api_key = os.getenv("GROQ_API_KEY")
+        model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
 
-    client = Groq(api_key=API_KEY)
+        if not api_key:
+            raise ValueError("GROQ_API_KEY is missing from .env")
+
+        return GroqProvider(api_key=api_key, model=model)
+
+    elif ACTIVE_PROVIDER == "openrouter":
+        api_key = os.getenv("OPENROUTER_API_KEY")
+        model = os.getenv("OPENROUTER_MODEL")
+
+        if not api_key:
+            raise ValueError("OPENROUTER_API_KEY is missing from .env")
+
+        if not model:
+            raise ValueError("OPENROUTER_MODEL is missing from .env")
+
+        return OpenRouterProvider(api_key=api_key, model=model)
+
+    else:
+        raise ValueError(
+            f"Unknown provider: {ACTIVE_PROVIDER}. "
+            "Choose groq or openrouter."
+        )
+
+
+def main():
+    try:
+        provider = create_provider()
+    except ValueError as error:
+        print(f"\nCONFIGURATION ERROR: {error}")
+        return
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT}
@@ -45,8 +74,7 @@ def main():
     print("\n========================================")
     print("       RAVENSBJORN // INTELLIGENT SPEED")
     print("========================================")
-    print(f"Provider : Groq")
-    print(f"Model    : {MODEL}")
+    print(f"Provider : {ACTIVE_PROVIDER}")
     print("----------------------------------------")
     print("Commands:")
     print("  /clear  - Reset conversation")
@@ -78,12 +106,7 @@ def main():
 
             print("\nRavensbjorn > ", end="", flush=True)
 
-            completion = client.chat.completions.create(
-                model=MODEL,
-                messages=messages,
-            )
-
-            answer = completion.choices[0].message.content or ""
+            answer = provider.generate(messages)
 
             print(answer)
             print()
